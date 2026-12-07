@@ -42,6 +42,7 @@ On its first start, Keybloom takes over what the keyboard shows at that moment a
 | **Color · Theme** | The theme's keyboard color (`keyboard.rgb`), updated on every theme switch. Only the color changes; the effect stays yours. |
 | **Color · Rainbow** | The color runs through all hues. Combine it with Solid color, Breathing or a Reactive effect; with effects that bring their own colors it pauses. |
 | **Color · Own** | Quick picks, or hue and saturation (the keyboard follows while you drag). Picking a color switches to Own. |
+| **Light bar** | Only on keyboards with a decorative light apart from the keys, such as the bar on the back of the Lemokey L5 HE (Keychron Launcher calls it "Decorate Light"). Switches it off, or back on with the effect it had. Keybloom leaves it alone until you use the switch; after that it goes dark while you are idle, like the keys. |
 | **Store on keyboard** | Writes the current settings to the keyboard's memory, so it shows them without Keybloom too (on another computer, or before the shell runs). It is greyed out while nothing has changed since the last store. |
 
 You only need **Store on keyboard** if you want the keyboard to keep the look without Keybloom. While Keybloom runs, it
@@ -78,6 +79,9 @@ omarchy bar set io.github.schmittcn.keybloom music false
 | `cycle` | auto cycle: `off`, `order` or `random` |
 | `cycleSec` | seconds between auto-cycle steps, 5 to 3600 |
 | `storedOnKeyboard` | written by **Store on keyboard**: what the keyboard's memory holds |
+| `lightBar` | `on` or `off`; not set: Keybloom leaves the light bar alone |
+| `lightBarEffect` | the light bar effect that `on` brings back, 1 to 255 (Lemokey L5 HE: 1 solid, 2 breathing, 3 cycle hue, 4 horse race) |
+| `lightBarStored` | written by **Store on keyboard**: the light bar effect the keyboard's memory holds |
 | `boards` | your own keyboards' effect lists, see [Adding your keyboard](#adding-your-keyboard) |
 
 A value Keybloom cannot use is ignored (the current one stays and is written back). Disabling or removing the widget

@@ -99,11 +99,17 @@ class Unsupported(Exception):
     """The firmware answered "unhandled": it has no such command. Not a lost keyboard, so not an OSError."""
 CMD_SET, CMD_GET, CMD_SAVE = 0x07, 0x08, 0x09
 CHANNEL_RGB_MATRIX = 0x03
+# the "decorate light": a light bar apart from the keys (Lemokey L5 HE: the bar on the back), found by watching
+# Keychron Launcher. Same value ids as the matrix; Launcher's effects there are 0 off, 1 solid, 2 breathing,
+# 3 cycle hue, 4 horse race. Boards without one answer "unhandled".
+CHANNEL_DECOR = 0x06
+DECOR_MODES = ("on", "off")  # what Keybloom does with the light bar; not set: leaves it alone
 VAL_BRIGHTNESS, VAL_EFFECT, VAL_SPEED, VAL_COLOR = 0x01, 0x02, 0x03, 0x04
 LIGHT_KEYS = ("effect", "speed", "brightness", "hue", "sat")
 DEFAULT_STATE = {"effect": 1, "speed": 128, "brightness": 255, "hue": 0, "sat": 255,
                  "colorMode": "theme", "music": False, "musicTyping": True, "idleSec": 120,
-                 "cycle": "off", "cycleSec": 30, "stored": None}
+                 "cycle": "off", "cycleSec": 30, "stored": None,
+                 "decor": None, "decorEffect": 1, "storedDecor": None}
 
 
 def parse_settings(data, base=None):
@@ -130,6 +136,12 @@ def parse_settings(data, base=None):
         state["cycle"], found = data["cycle"], True
     if cycle_seconds(data.get("cycleSec")) is not None:
         state["cycleSec"], found = data["cycleSec"], True
+    if data.get("lightBar") in DECOR_MODES:
+        state["decor"], found = data["lightBar"], True
+    if byte(data.get("lightBarEffect")) not in (None, 0):
+        state["decorEffect"], found = data["lightBarEffect"], True
+    if byte(data.get("lightBarStored")) is not None:
+        state["storedDecor"] = data["lightBarStored"]
     stored = data.get("storedOnKeyboard")
     if isinstance(stored, dict) and all(byte(stored.get(k)) is not None for k in LIGHT_KEYS):
         state["stored"] = {k: stored[k] for k in LIGHT_KEYS}
@@ -427,6 +439,21 @@ class Keyboard:
         """The only flash write: VIA custom_save -> eeconfig_update_rgb_matrix()."""
         self.xfer([CMD_SAVE, CHANNEL_RGB_MATRIX])
 
+    def decor_effect(self):
+        """The light bar's effect, or None when the keyboard has no light bar."""
+        try:
+            return self.xfer([CMD_GET, CHANNEL_DECOR, VAL_EFFECT])[3]
+        except Unsupported:
+            return None
+
+    def set_decor(self, effect):
+        """RAM only, like every set."""
+        self.xfer([CMD_SET, CHANNEL_DECOR, VAL_EFFECT, effect])
+
+    def save_decor(self):
+        """The light bar's flash write, done only with Store on keyboard."""
+        self.xfer([CMD_SAVE, CHANNEL_DECOR])
+
 
 class Music:
     """Loudness of what the speakers play, 0..1, from pw-record. Audio stays in memory, a few ms at a time."""
@@ -502,6 +529,7 @@ class Helper:
         self.kb = Keyboard()
         self.music = Music()
         self.have = {}   # what the keyboard shows now (RAM), as far as we know
+        self.decor_have = None  # the light bar's effect now (RAM); None: no light bar, or not known yet
         self.idle = False
         self.error = ""
         self.effects, self.typing_effects, self.color_effects, self.model, self.effects_note = ["Off"], [], [], "", ""
@@ -522,6 +550,10 @@ class Helper:
             s["hue"], s["sat"] = self.state["hue"], self.state["sat"]
         if self.state["stored"]:
             s["storedOnKeyboard"] = self.state["stored"]
+        if self.state["decor"]:
+            s["lightBar"], s["lightBarEffect"] = self.state["decor"], self.state["decorEffect"]
+        if self.state["storedDecor"] is not None:
+            s["lightBarStored"] = self.state["storedDecor"]
         if self.user_boards:
             s["boards"] = self.user_boards
         return s
@@ -571,10 +603,29 @@ class Helper:
         elif beat:
             # the Brightness slider is the peak; quiet parts dip to 30% of it, never darker
             look["brightness"] = int(look["brightness"] * (0.3 + 0.7 * self.music.level))
-        playing = self.music.proc is not None and now - self.music.sound_at < 5
-        if self.idle and self.state["idleSec"] > 0 and not playing:  # music keeps the lights on while it plays
+        if self.dark(now):
             look["brightness"] = 0
         return look
+
+    def dark(self, now=None):
+        """Lights out for being idle; music keeps the lights on while it plays."""
+        now = time.monotonic() if now is None else now
+        playing = self.music.proc is not None and now - self.music.sound_at < 5
+        return self.idle and self.state["idleSec"] > 0 and not playing
+
+    def decor_look(self):
+        """The light bar effect Keybloom wants now, or None to leave the light bar alone: off when you
+        switched it off, and dark while idle like the keys."""
+        if self.state["decor"] is None or self.decor_have is None:
+            return None
+        if self.state["decor"] == "off" or self.dark():
+            return 0
+        return self.state["decorEffect"]
+
+    def stored_matches(self):
+        decor = self.state["decorEffect"] if self.state["decor"] == "on" else 0
+        return self.lights() == self.state["stored"] and (
+            self.state["decor"] is None or self.decor_have is None or self.state["storedDecor"] == decor)
 
     def apply_theme(self):
         if self.state["colorMode"] != "theme":
@@ -605,11 +656,15 @@ class Helper:
             else:
                 self.music.stop()
             self.have = self.kb.set(self.look(), self.have)
+            decor = self.decor_look()
+            if decor is not None and decor != self.decor_have:
+                self.kb.set_decor(decor)
+                self.decor_have = decor
             self.error = ""
         except OSError as e:
             self.kb.close()
             self.music.stop()
-            self.have = {}
+            self.have, self.decor_have = {}, None
             self.error = f"Keyboard lost: {e}"
         except Unsupported:
             self.block(NO_RGB)
@@ -635,6 +690,9 @@ class Helper:
             self.warning = ODD_COUNT.format(count - 1)
             count = max(self.have["effect"], self.state["effect"]) + 1  # at least what is in use
         self.count = count
+        self.decor_have = self.kb.decor_effect()
+        if self.decor_have and self.state["decor"] is None:
+            self.state["decorEffect"] = self.decor_have  # what "on" brings back, until you switch it yourself
         self.effects, self.typing_effects, self.color_effects, self.model, self.effects_note = \
             effect_list(self.kb.pid, count, self.user_boards, self.kb.vid)
         self.state["effect"] = min(self.state["effect"], len(self.effects) - 1)  # another model: fewer effects
@@ -679,6 +737,11 @@ class Helper:
             if idle_seconds(new.get("idleSec")) is not None:
                 self.state["idleSec"] = new["idleSec"]
                 changed = True
+            if new.get("lightBar") in DECOR_MODES:
+                if new["lightBar"] == "off" and self.decor_have:
+                    self.state["decorEffect"] = self.decor_have  # switching it back on brings this back
+                self.state["decor"] = new["lightBar"]
+                changed = True
         if cmd.get("step") in (1, -1) and len(self.effects) > 1:
             n = len(self.effects) - 1  # effects 1..n, 0 (off) is skipped
             self.state["effect"] = (self.state["effect"] - 1 + cmd["step"]) % n + 1
@@ -703,6 +766,14 @@ class Helper:
             self.chosen, self.next_cycle = self.state["effect"], None
         self.sync()
         if cmd.get("store") is True and self.kb.fd is not None and not self.blocked:
+            decor = self.decor_look()
+            if decor is not None and decor != self.state["storedDecor"] and not self.idle:
+                try:
+                    self.kb.save_decor()
+                    self.state["storedDecor"] = decor
+                    changed = True
+                except (OSError, Unsupported) as e:
+                    self.error = f"Store failed: {e}"
             if self.lights() != self.state["stored"] and not self.idle:
                 try:
                     # the still look, not a rainbow/music frame: save writes whatever RAM holds
@@ -749,7 +820,8 @@ class Helper:
     def status(self):
         return {"connected": self.kb.fd is not None, "device": self.kb.dev, "error": self.error or self.music.error,
                 "idle": self.idle, "state": {k: v for k, v in self.state.items() if k != "stored"},
-                "storedMatches": self.lights() == self.state["stored"],
+                "storedMatches": self.stored_matches(),
+                "lightBar": {"present": self.decor_have is not None, "effect": self.decor_have or 0},
                 "effects": self.effects, "typingEffects": self.typing_effects, "colorEffects": self.color_effects,
                 "model": self.model, "vid": self.kb.vid, "brand": VENDOR_IDS.get(self.kb.vid, ""), "pid": self.kb.pid, "effectsNote": self.effects_note,
                 "warning": self.warning, "blocked": self.blocked,

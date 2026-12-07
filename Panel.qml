@@ -53,7 +53,8 @@ Panel {
 
   // ---------- Settings: inline on Keybloom's shell.json entry ----------
   readonly property var settingKeys: ["effect", "speed", "brightness", "hue", "sat", "colorMode", "music",
-    "musicTyping", "idleSec", "cycle", "cycleSec", "storedOnKeyboard", "boards"]
+    "musicTyping", "idleSec", "cycle", "cycleSec", "storedOnKeyboard", "boards", "lightBar", "lightBarEffect",
+    "lightBarStored"]
   function durationLabel(sec) { return sec < 60 ? sec + " s" : sec < 3600 ? sec / 60 + " min" : "1 h" }
   property string persistedCanon: ""   // the settings as shell.json holds them, canonical JSON
 
@@ -584,6 +585,37 @@ Panel {
         }
 
         PanelSeparator { foreground: root.fg }
+
+        // ---------- Light bar: only on keyboards that have one (the "decorate light") ----------
+        Column {
+          visible: !!root.status.lightBar && root.status.lightBar.present
+          width: parent.width
+          spacing: Style.space(6)
+          enabled: root.usable
+          opacity: enabled ? 1 : 0.4
+
+          PanelSectionHeader { text: "LIGHT BAR"; foreground: root.fg; fontFamily: root.fontName }
+
+          Toggle {
+            // not switched here yet: shows what the keyboard does now
+            readonly property bool on: root.st.decor ? root.st.decor === "on"
+              : !!root.status.lightBar && root.status.lightBar.effect > 0
+            width: parent.width
+            label: "Light bar"
+            description: !root.st.decor
+              ? "The keyboard's decorative light. Keybloom leaves it as it is until you switch it here"
+              : on ? "On, and dark while you are idle, like the keys" : "Off"
+            checked: on
+            foreground: root.fg
+            fontFamily: root.fontName
+            onClicked: root.set({ lightBar: on ? "off" : "on" })
+          }
+        }
+
+        PanelSeparator {
+          visible: !!root.status.lightBar && root.status.lightBar.present
+          foreground: root.fg
+        }
 
         // ---------- Footer: store · device ----------
         Item {
