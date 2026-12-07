@@ -20,7 +20,7 @@ class FakeKeyboard(kg.Keyboard):
         self.rgb = True
 
     def connect(self):
-        self.fd, self.dev, self.pid = -1, "/dev/fake", "0102"
+        self.fd, self.dev, self.vid, self.pid = -1, "/dev/fake", "3434", "0102"
         return True
 
     def read(self):
@@ -213,6 +213,14 @@ assert names[-2:] == ["Per-key RGB", "Mixed RGB"] and names[18] == "Reactive" an
 names = kg.effect_list("0e21", 25)[0]
 assert names[-1] == "Mixed RGB" and kg.effect_list("0e21", 23)[0][-1] == "Solid splash", "K2 HE, either build"
 assert kg.effect_list("0102", 24)[3] == "", "one extra effect is other firmware, not Keychron's"
+names = kg.effect_list("0551", 25, vid="362d")[0]
+assert names[1] == "Solid color" and names[-1] == "Mixed RGB" and len(names) == 25, names
+assert kg.effect_list("0551", 23, vid="362d")[0][-1] == "Solid splash", "Lemokey without Keychron's own effects"
+assert kg.effect_list("0551", 40, vid="362d")[0][1] == "Effect 1", "a Lemokey whose count does not fit gets numbers"
+assert kg.effect_list("0102", 25, vid="362d")[3] == "", "a Lemokey never takes a Keychron board's model name"
+assert kg.effect_list("0551", 3, {"0551": {"model": "L5 HE", "effects": ["solid_color", "breathing"]}}, "362d")[3] == "L5 HE", \
+    "a Lemokey from the boards setting"
+assert kg.VENDOR_IDS.get("362d") == "Lemokey"
 
 # your own keyboards (the "boards" setting): QMK names get labels, anything else shows as written
 mine = kg.parse_boards({"FFFF": {"model": "My board", "effects": ["solid_color", "solid_splash", "Fireworks"]},

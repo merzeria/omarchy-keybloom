@@ -606,8 +606,8 @@ Panel {
             textFormat: Text.PlainText
             // an unknown keyboard: what README "Adding your keyboard" asks for, instead of the device path
             // the product id is what the udev rule and README "Adding your keyboard" ask for
-            text: !root.connected ? "" : root.status.model ? "Keychron " + root.status.model + " · 3434:" + root.status.pid
-              : "3434:" + root.status.pid + " · " + (root.effects.length - 1) + " effects"
+            text: !root.connected ? "" : root.status.model ? (root.status.brand || "Keychron") + " " + root.status.model + " · " + (root.status.vid || "3434") + ":" + root.status.pid
+              : (root.status.vid || "3434") + ":" + root.status.pid + " · " + (root.effects.length - 1) + " effects"
             color: root.fg
             opacity: 0.45
             font.family: root.fontName

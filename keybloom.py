@@ -81,10 +81,10 @@ MIN_PROTOCOL = 0x000B  # VIA protocol 11 (QMK 0.19, late 2022): the channel comm
 CMD_UNHANDLED = 0xFF   # the firmware's answer to a command it does not have
 
 # what the popup says when a keyboard cannot be driven
-NOT_FOUND = "No Keychron keyboard found. Plug it in with the USB cable."
-NO_ACCESS = ("A Keychron is connected, but Keybloom may not open it: add the udev rule from the README, then "
+NOT_FOUND = "No Keychron or Lemokey keyboard found. Plug it in with the USB cable."
+NO_ACCESS = ("A Keychron or Lemokey is connected, but Keybloom may not open it: add the udev rule from the README, then "
              "replug the keyboard.")
-NO_ANSWER = ("A Keychron is connected but does not answer. Lighting control needs the USB cable: the 2.4 GHz "
+NO_ANSWER = ("A Keychron or Lemokey is connected but does not answer. Lighting control needs the USB cable: the 2.4 GHz "
              "Link dongle and Bluetooth do not pass it on.")
 OLD_FIRMWARE = ("This keyboard's firmware is too old (VIA protocol {}; Keybloom needs 11 or newer, QMK from late "
                 "2022 on). Update it with Keychron Launcher. Until then Keybloom sends it nothing.")
@@ -169,7 +169,9 @@ def byte(v):
 # Taken: read_theme_color, vivid, via_hidraw_candidates, _read_sysfs (lightly adapted: no exits,
 # returns instead of raising where the long-running helper needs to keep going).
 
-VENDOR_ID = "3434"  # Keychron
+# Keychron, and Lemokey (Keychron's gaming brand: same QMK/VIA firmware, same Launcher)
+VENDOR_IDS = {"3434": "Keychron", "362d": "Lemokey"}
+KEYCHRON_VID = "3434"
 MAX_RGB_BYTES = 64
 
 
@@ -215,13 +217,13 @@ def vivid(hexcolor):
 
 
 def via_hidraw_candidates():
-    """Yield /dev/hidraw nodes of Keychron devices whose descriptor declares the VIA usage page."""
+    """Yield /dev/hidraw nodes of Keychron (or Lemokey) devices whose descriptor declares the VIA usage page."""
     for uevent in sorted(glob.glob("/sys/class/hidraw/hidraw*/device/uevent")):
         try:
             info = _read_sysfs(uevent)
         except OSError:
             continue
-        if f"HID_ID=0003:0000{VENDOR_ID}:".encode() not in info:
+        if not any(f"HID_ID=0003:0000{vid.upper()}:".encode() in info.upper() for vid in VENDOR_IDS):
             continue
         desc_path = os.path.join(os.path.dirname(uevent), "report_descriptor")
         try:
@@ -271,13 +273,18 @@ def shipped_table():
     return names, parse_boards(data.get("boards") if isinstance(data, dict) else None)
 
 
-def effect_list(pid, count, user_boards=None):
+def effect_list(pid, count, user_boards=None, vid=KEYCHRON_VID):
     """(names, typing ids, color ids, model, note) for a keyboard with effects 0..count-1.
 
     Your own keyboards (the "boards" setting) win over the shipped table. An entry is used only when it
     lists as many effects as the keyboard reports; `note` says why not otherwise."""
     note = ""
     names, boards = shipped_table()
+    if vid != KEYCHRON_VID:
+        # the shipped table holds Keychron product ids, which another brand's could collide with; a Lemokey
+        # runs Keychron's firmware, so it gets the list most Keychron boards share (checked against its count below)
+        common = [e["effects"] for e in boards.values()]
+        boards = {pid: {"model": "", "effects": max(common, key=common.count)}} if common else {}
     source = "The shipped table"
     if pid in (user_boards or {}):
         boards[pid], source = user_boards[pid], "Your boards setting"
@@ -320,6 +327,7 @@ class Keyboard:
     def __init__(self):
         self.fd = None
         self.dev = ""
+        self.vid = ""   # USB vendor id: "3434" Keychron, "362d" Lemokey
         self.pid = ""   # USB product id, e.g. "0102"
         self.protocol = 0
         self.why = ""   # why connect() found nothing: one of the messages above
@@ -337,10 +345,10 @@ class Keyboard:
             self.fd, self.dev = fd, dev
             try:
                 uevent = _read_sysfs(f"/sys/class/hidraw/{os.path.basename(dev)}/device/uevent")
-                m = re.search(rb"HID_ID=0003:0000" + VENDOR_ID.encode() + rb":0000([0-9A-Fa-f]{4})", uevent)
-                self.pid = m.group(1).decode().lower() if m else ""
+                m = re.search(rb"HID_ID=0003:0000([0-9A-Fa-f]{4}):0000([0-9A-Fa-f]{4})", uevent)
+                self.vid, self.pid = (m.group(1).decode().lower(), m.group(2).decode().lower()) if m else ("", "")
             except OSError:
-                self.pid = ""
+                self.vid, self.pid = "", ""
             try:
                 if stat.S_ISCHR(os.fstat(fd).st_mode):
                     reply = self.xfer([CMD_PROTOCOL])
@@ -536,7 +544,7 @@ class Helper:
         self.chosen, self.next_cycle = self.state["effect"], None
         if self.count:  # already connected: the effect names may have changed with your boards
             self.effects, self.typing_effects, self.color_effects, self.model, self.effects_note = \
-                effect_list(self.kb.pid, self.count, self.user_boards)
+                effect_list(self.kb.pid, self.count, self.user_boards, self.kb.vid)
         self.ready = True
         self.apply_theme()
         self.saved = self.persisted()
@@ -628,7 +636,7 @@ class Helper:
             count = max(self.have["effect"], self.state["effect"]) + 1  # at least what is in use
         self.count = count
         self.effects, self.typing_effects, self.color_effects, self.model, self.effects_note = \
-            effect_list(self.kb.pid, count, self.user_boards)
+            effect_list(self.kb.pid, count, self.user_boards, self.kb.vid)
         self.state["effect"] = min(self.state["effect"], len(self.effects) - 1)  # another model: fewer effects
         if self.adopt:
             self.state.update(self.have)
@@ -743,7 +751,7 @@ class Helper:
                 "idle": self.idle, "state": {k: v for k, v in self.state.items() if k != "stored"},
                 "storedMatches": self.lights() == self.state["stored"],
                 "effects": self.effects, "typingEffects": self.typing_effects, "colorEffects": self.color_effects,
-                "model": self.model, "pid": self.kb.pid, "effectsNote": self.effects_note,
+                "model": self.model, "vid": self.kb.vid, "brand": VENDOR_IDS.get(self.kb.vid, ""), "pid": self.kb.pid, "effectsNote": self.effects_note,
                 "warning": self.warning, "blocked": self.blocked,
                 "settings": self.saved}
 
