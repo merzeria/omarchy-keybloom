@@ -134,10 +134,17 @@ off is up to you.
 
 **Switch on for your keyboard only** (recommended, as root). Replace `0102` at the end with your keyboard's product
 id: Keybloom's popup shows it in the footer (`3434:0102` → `0102`), and so does `lsusb | grep 3434` (after `3434:`).
-For a Lemokey, write `362d` in place of `3434` in the command (and in `lsusb | grep 362d`).
+For a Lemokey, use the second command: its vendor id is `362d`, and its product id is in the footer
+(`362d:0551` → `0551`) and in `lsusb | grep 362d`.
 
 ```
 printf 'KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="3434", ATTRS{idProduct}=="%s", TAG+="uaccess"\n' 0102 > /etc/udev/rules.d/70-keychron-via.rules && udevadm control --reload && udevadm trigger --subsystem-match=hidraw
+```
+
+Lemokey (here the L5 HE, `0551`):
+
+```
+printf 'KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="362d", ATTRS{idProduct}=="%s", TAG+="uaccess"\n' 0551 > /etc/udev/rules.d/70-keychron-via.rules && udevadm control --reload && udevadm trigger --subsystem-match=hidraw
 ```
 
 Any other Keychron you plug in stays locked. If the popup then says the keyboard "may not be opened", the id does
@@ -149,11 +156,14 @@ not match: check it with `cat /etc/udev/rules.d/70-keychron-via.rules` against t
 echo 'KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="3434", TAG+="uaccess"' > /etc/udev/rules.d/70-keychron-via.rules && udevadm control --reload && udevadm trigger --subsystem-match=hidraw
 ```
 
-For every Lemokey, use the same command with `362d`. To allow both brands, run the Keychron command first, then the
-Lemokey one with `>>` in place of `>`.
+**Switch on for every Keychron and every Lemokey** (as root):
 
-> **Both commands replace the whole file** (`>`): running one undoes the other, and running the second one after
-> the first widens your rule again. To add a second keyboard to a narrow rule, append a line with its id instead:
+```
+printf 'KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="%s", TAG+="uaccess"\n' 3434 362d > /etc/udev/rules.d/70-keychron-via.rules && udevadm control --reload && udevadm trigger --subsystem-match=hidraw
+```
+
+> **Each of these commands replaces the whole file** (`>`): running one undoes the other, and running a wider one after
+> a narrow one widens your rule again. To add a second keyboard to a narrow rule, append a line with its id instead:
 > the same `printf` command with `>>` in place of `>`.
 
 **Switch off** (as root), then **replug the keyboard**: access granted earlier stays on the open device until it
@@ -289,6 +299,9 @@ suspends), looks for it every 2 s until it is back, sends your settings again, a
 with its status as one JSON line. On connecting it checks the firmware first (VIA protocol 11 or newer, RGB matrix
 commands answered) and sends nothing to a keyboard that fails; see [When something is wrong](#when-something-is-wrong). Theme switches arrive through the shell's accent color,
 idle through Quickshell's `IdleMonitor`.
+The **Light bar** switch appears only when the keyboard answers VIA channel 6 (the "decorate light") with a real
+value: some boards answer that channel "unhandled", and some (a Keychron Q1 v1) echo it back with zeros, while a real
+light bar always reports a brightness, even when it is off.
 
 ## Development
 

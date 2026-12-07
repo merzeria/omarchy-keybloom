@@ -101,7 +101,8 @@ CMD_SET, CMD_GET, CMD_SAVE = 0x07, 0x08, 0x09
 CHANNEL_RGB_MATRIX = 0x03
 # the "decorate light": a light bar apart from the keys (Lemokey L5 HE: the bar on the back), found by watching
 # Keychron Launcher. Same value ids as the matrix; Launcher's effects there are 0 off, 1 solid, 2 breathing,
-# 3 cycle hue, 4 horse race. Boards without one answer "unhandled".
+# 3 cycle hue, 4 horse race. Boards without one answer "unhandled", or (Keychron Q1 v1) echo the request with zeros:
+# a real light bar always has some brightness, effect, speed or color, even while it is off.
 CHANNEL_DECOR = 0x06
 DECOR_MODES = ("on", "off")  # what Keybloom does with the light bar; not set: leaves it alone
 VAL_BRIGHTNESS, VAL_EFFECT, VAL_SPEED, VAL_COLOR = 0x01, 0x02, 0x03, 0x04
@@ -435,24 +436,24 @@ class Keyboard:
         back = self.get(VAL_EFFECT)[0]
         return last + 1, back
 
-    def save(self):
-        """The only flash write: VIA custom_save -> eeconfig_update_rgb_matrix()."""
-        self.xfer([CMD_SAVE, CHANNEL_RGB_MATRIX])
+    def save(self, channel=CHANNEL_RGB_MATRIX):
+        """The only flash write, done only with Store on keyboard: VIA custom_save for the keys (channel 3,
+        eeconfig_update_rgb_matrix()) or the light bar (channel 6)."""
+        self.xfer([CMD_SAVE, channel])
 
     def decor_effect(self):
         """The light bar's effect, or None when the keyboard has no light bar."""
         try:
-            return self.xfer([CMD_GET, CHANNEL_DECOR, VAL_EFFECT])[3]
+            got = [self.xfer([CMD_GET, CHANNEL_DECOR, v])[3:5] for v in (VAL_BRIGHTNESS, VAL_EFFECT, VAL_SPEED, VAL_COLOR)]
         except Unsupported:
             return None
+        if not any(b for reply in got for b in reply):
+            return None  # every value zero: the firmware echoed a channel it does not know
+        return got[1][0]
 
     def set_decor(self, effect):
         """RAM only, like every set."""
         self.xfer([CMD_SET, CHANNEL_DECOR, VAL_EFFECT, effect])
-
-    def save_decor(self):
-        """The light bar's flash write, done only with Store on keyboard."""
-        self.xfer([CMD_SAVE, CHANNEL_DECOR])
 
 
 class Music:
@@ -769,7 +770,7 @@ class Helper:
             decor = self.decor_look()
             if decor is not None and decor != self.state["storedDecor"] and not self.idle:
                 try:
-                    self.kb.save_decor()
+                    self.kb.save(CHANNEL_DECOR)
                     self.state["storedDecor"] = decor
                     changed = True
                 except (OSError, Unsupported) as e:

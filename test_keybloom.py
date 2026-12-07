@@ -37,8 +37,11 @@ class FakeKeyboard(kg.Keyboard):
         self.ram = dict(look)
         return dict(look)
 
-    def save(self):
-        self.saves += 1
+    def save(self, channel=kg.CHANNEL_RGB_MATRIX):
+        if channel == kg.CHANNEL_DECOR:
+            self.decor_saves += 1
+        else:
+            self.saves += 1
 
     def decor_effect(self):
         return self.decor
@@ -46,9 +49,6 @@ class FakeKeyboard(kg.Keyboard):
     def set_decor(self, effect):
         assert self.decor is not None, "never sent to a board without a light bar"
         self.decor = effect
-
-    def save_decor(self):
-        self.decor_saves += 1
 
 
 def helper(tmp, entry=None, **fake):
@@ -326,6 +326,24 @@ assert kb.xfer([kg.CMD_SET, kg.CHANNEL_RGB_MATRIX, kg.VAL_EFFECT, 5])[:4] == byt
 t.join()
 t = threading.Thread(target=answer, args=(theirs, [lambda req: [kg.CMD_PROTOCOL, 0, 12]])); t.start()
 assert kb.xfer([kg.CMD_PROTOCOL])[2] == 12, "the protocol reply echoes only the command id"
+t.join()
+
+# the light bar is found by its values: a board without one answers "unhandled", or echoes channel 6 with zeros
+def channel6(values):
+    """Replies to one GET on channel 6: the value id echoed, then `values[id]` (two bytes), as the firmware does."""
+    return lambda req: list(req[:3]) + list(values.get(req[2], (0, 0)))
+q1 = {}                                                       # Keychron Q1 v1: every value zero, echoed
+l5 = {kg.VAL_BRIGHTNESS: (200, 0), kg.VAL_EFFECT: (0, 0)}     # a light bar switched off still has a brightness
+l5_on = {kg.VAL_BRIGHTNESS: (200, 0), kg.VAL_EFFECT: (3, 0), kg.VAL_SPEED: (128, 0), kg.VAL_COLOR: (10, 255)}
+for values, expect in ((q1, None), (l5, 0), (l5_on, 3)):
+    def board(values=values):
+        for _ in range(4):
+            answer(theirs, [channel6(values)])
+    t = threading.Thread(target=board); t.start()
+    assert kb.decor_effect() == expect, (values, expect)
+    t.join()
+t = threading.Thread(target=answer, args=(theirs, [lambda req: [kg.CMD_UNHANDLED] + list(req[1:])])); t.start()
+assert kb.decor_effect() is None, "no channel 6 at all"
 t.join()
 kb.fd = None
 ours.close(); theirs.close()
