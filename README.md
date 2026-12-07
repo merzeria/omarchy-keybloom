@@ -1,6 +1,6 @@
 # Keybloom
 
-An [Omarchy](https://omarchy.org) bar widget for the lighting of Keychron keyboards running QMK/VIA firmware.
+An [Omarchy](https://omarchy.org) bar widget for the lighting of Keychron (and Lemokey) keyboards running QMK/VIA firmware.
 Let the keyboard follow your Omarchy theme, run through the rainbow, or pick the effect, color, speed and brightness
 yourself. The lights can pulse with your music, run through the effects by themselves (in order or at random), switch
 effects with a key, and go out while you are idle.
@@ -130,6 +130,7 @@ off is up to you.
 
 **Switch on for your keyboard only** (recommended, as root). Replace `0102` at the end with your keyboard's product
 id: Keybloom's popup shows it in the footer (`3434:0102` → `0102`), and so does `lsusb | grep 3434` (after `3434:`).
+For a Lemokey, write `362d` in place of `3434` in the command (and in `lsusb | grep 362d`).
 
 ```
 printf 'KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="3434", ATTRS{idProduct}=="%s", TAG+="uaccess"\n' 0102 > /etc/udev/rules.d/70-keychron-via.rules && udevadm control --reload && udevadm trigger --subsystem-match=hidraw
@@ -144,6 +145,9 @@ not match: check it with `cat /etc/udev/rules.d/70-keychron-via.rules` against t
 echo 'KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="3434", TAG+="uaccess"' > /etc/udev/rules.d/70-keychron-via.rules && udevadm control --reload && udevadm trigger --subsystem-match=hidraw
 ```
 
+For every Lemokey, use the same command with `362d`. To allow both brands, run the Keychron command first, then the
+Lemokey one with `>>` in place of `>`.
+
 > **Both commands replace the whole file** (`>`): running one undoes the other, and running the second one after
 > the first widens your rule again. To add a second keyboard to a narrow rule, append a line with its id instead:
 > the same `printf` command with `>>` in place of `>`.
@@ -155,11 +159,11 @@ disappears.
 rm -f /etc/udev/rules.d/70-keychron-via.rules && udevadm control --reload
 ```
 
-**Check** (as you): is the rule there, and which Keychron interfaces can you open right now?
+**Check** (as you): is the rule there, and which Keychron and Lemokey interfaces can you open right now?
 
 ```
 cat /etc/udev/rules.d/70-keychron-via.rules
-for d in /sys/class/hidraw/*; do grep -qs 'HID_ID=0003:00003434' $d/device/uevent && echo "/dev/${d##*/}: $(getfacl -cp /dev/${d##*/} 2>/dev/null | grep "^user:$USER:" || echo 'no access')"; done
+for d in /sys/class/hidraw/*; do grep -qsiE 'HID_ID=0003:0000(3434|362d)' $d/device/uevent && echo "/dev/${d##*/}: $(getfacl -cp /dev/${d##*/} 2>/dev/null | grep "^user:$USER:" || echo 'no access')"; done
 ```
 
 A line like `/dev/hidraw8: user:you:rw-` means access is on. With it off, Keybloom's popup says the keyboard "may not
@@ -173,6 +177,10 @@ file and the same rule; the commands above switch it for both.
 Keychron keyboards with QMK/VIA firmware and an RGB matrix (per-key color): the Q, V, C Pro, K Pro, K Max and Q Max
 lines. Tested on a wired **Q1 v1 ISO (3434:0102)**. Keyboards with white-only backlight are not supported.
 
+Lemokey keyboards work too: Lemokey is Keychron's gaming brand, with the same firmware and Keychron Launcher, but its
+own USB vendor id, `362d` instead of `3434`. Tested on a wired **Lemokey L5 HE 8K (362d:0551)**. Use `362d` in the
+udev rule under [Keyboard access](#keyboard-access).
+
 - **Wired only.** The 2.4 GHz Link dongle and Bluetooth do not pass VIA commands through. What you stored with
   **Store on keyboard** stays when you go wireless.
 - **Effect names.** Each model numbers its effects differently, depending on which ones its firmware includes. When
@@ -181,7 +189,8 @@ lines. Tested on a wired **Q1 v1 ISO (3434:0102)**. Keyboards with white-only ba
   of 314 Keychron RGB keyboards (by USB product id) from upstream QMK and Keychron's own QMK fork: the Q, V, K, C,
   Pro, Max and HE lines, among others. Keychron's own builds add two effects at the end (Per-key RGB, Mixed RGB)
   that upstream builds of the same board lack; either way the names fit. The popup's footer shows which model it
-  found.
+  found. The table holds Keychron product ids only, so a Lemokey gets the effect list most Keychron boards share
+  (when its effect count fits) and no model name.
 - **Other models and firmware.** A keyboard that is not in the table, or whose firmware has a different number of
   effects than the table says (e.g. a newer firmware), shows its effects as "Effect 1", "Effect 2", …. Everything
   works, but Keybloom cannot tell which effects react to typing or use the color, so Music always pulses the
@@ -193,7 +202,7 @@ The popup says what it found, in a red box under the title:
 
 | Message | What it means |
 |---|---|
-| No Keychron keyboard found | No Keychron with a VIA interface is plugged in. |
+| No Keychron or Lemokey keyboard found | No Keychron or Lemokey with a VIA interface is plugged in. |
 | … may not open it: add the udev rule | The keyboard is there, but your user has no access to it. See [Keyboard access](#keyboard-access). |
 | … does not answer | Usually the 2.4 GHz Link dongle or Bluetooth: lighting control needs the USB cable. |
 | Firmware is too old (VIA protocol N) | Firmware from before QMK 0.19 (late 2022) uses different lighting commands. Keybloom sends it nothing; update the firmware with Keychron Launcher. |
@@ -203,7 +212,8 @@ The popup says what it found, in a red box under the title:
 
 ### Adding your keyboard
 
-The popup's footer shows your keyboard's product id and how many effects it has, e.g. `3434:0abc · 21 effects`.
+The popup's footer shows your keyboard's vendor and product id and how many effects it has, e.g.
+`3434:0abc · 21 effects` (the `boards` setting is keyed by the product id after the colon).
 Describe it in Keybloom's `boards` setting; entries there win over the shipped table:
 
 ```
