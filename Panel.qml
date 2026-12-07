@@ -429,11 +429,13 @@ Panel {
 
           // numbered effects: say how to name them (README "Adding your keyboard")
           Text {
-            visible: root.connected && (root.status.effectsNote || !root.status.model)
+            // numbered effects ("Effect 1"): Keybloom has no names for this keyboard
+            readonly property bool unnamed: root.effects.length > 1 && /^Effect [0-9]+$/.test(root.effects[1])
+            visible: root.connected && (root.status.effectsNote || unnamed)
             width: parent.width
             textFormat: Text.PlainText
             text: (root.status.effectsNote ? root.status.effectsNote + ". " : "")
-              + (root.status.model ? "" : "Effect names for this keyboard are not known yet; you can add them in Keybloom's boards setting (see the README).")
+              + (!unnamed ? "" : "Effect names for this keyboard are not known yet; you can add them in Keybloom's boards setting (see the README).")
             color: root.fg
             opacity: 0.6
             font.family: root.fontName
