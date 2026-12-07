@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 // Keybloom in the bar: the icon shows whether the keyboard is connected, the popup sets its
@@ -19,7 +20,7 @@ Panel {
   manageIpc: false
 
   readonly property string tool: Qt.resolvedUrl("keybloom.py").toString().replace(/^file:\/\//, "")
-  readonly property color fg: bar ? bar.foreground : Color.foreground
+  readonly property color fg: bar ? bar.foreground : Commons.Color.foreground
   readonly property string fontName: bar ? bar.fontFamily : Style.font.family
 
   property var status: ({})
@@ -129,7 +130,7 @@ Panel {
 
   // the theme switch has already swapped in the new theme folder when the accent changes
   Connections {
-    target: Color
+    target: Commons.Color
     function onAccentChanged() { root.send({ theme: true }) }
   }
 
@@ -249,9 +250,9 @@ Panel {
           width: parent.width
           implicitHeight: problemText.implicitHeight + Style.space(16)
           radius: Style.cornerRadius
-          color: Qt.rgba(Color.urgent.r, Color.urgent.g, Color.urgent.b, 0.15)
+          color: Qt.rgba(Commons.Color.urgent.r, Commons.Color.urgent.g, Commons.Color.urgent.b, 0.15)
           border.width: 1
-          border.color: Color.urgent
+          border.color: Commons.Color.urgent
 
           Text {
             id: problemText
